@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>A/B Session Dashboard — TASK_10975</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface2: #21262d;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #7d8590;
+    --a-color: #58a6ff;
+    --a-dim: #1f3a5c;
+    --b-color: #3fb950;
+    --b-dim: #1a3928;
+    --cache-color: #d29922;
+    --cache-dim: #3d2e00;
+    --out-color: #bc8cff;
+    --radius: 8px;
+    --mono: 'SF Mono', 'Cascadia Code', 'Fira Code', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 14px; line-height: 1.5; }
+
+  /* ── Layout ── */
+  .shell { max-width: 1280px; margin: 0 auto; padding: 24px 20px 48px; }
+  .header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 32px; }
+  .header-left h1 { font-size: 22px; font-weight: 700; color: var(--text); }
+  .header-left .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 11px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; }
+  .badge-ok { background: #1f3d24; color: #3fb950; border: 1px solid #2a5533; }
+
+  /* ── Section ── */
+  .section-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 12px; }
+  section { margin-bottom: 32px; }
+
+  /* ── Summary row ── */
+  .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+  .meta-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+  .meta-card .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .meta-card .value { font-size: 15px; font-weight: 600; color: var(--text); margin-top: 4px; font-family: var(--mono); }
+  .meta-card .value.mono { font-size: 12px; }
+
+  /* ── Side-by-side model comparison ── */
+  .compare-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 720px) { .compare-grid { grid-template-columns: 1fr; } }
+
+  .model-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .model-card.a { border-top: 3px solid var(--a-color); }
+  .model-card.b { border-top: 3px solid var(--b-color); }
+
+  .model-header { padding: 16px 20px 14px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; }
+  .model-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .model-dot.a { background: var(--a-color); }
+  .model-dot.b { background: var(--b-color); }
+  .model-name { font-size: 15px; font-weight: 700; }
+  .model-codename { font-size: 12px; color: var(--muted); font-family: var(--mono); margin-top: 1px; }
+  .model-id { margin-left: auto; font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+  .model-body { padding: 16px 20px; }
+  .stat-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+  .stat { }
+  .stat .s-label { font-size: 11px; color: var(--muted); }
+  .stat .s-val { font-size: 18px; font-weight: 700; color: var(--text); line-height: 1.2; }
+  .stat .s-val.a { color: var(--a-color); }
+  .stat .s-val.b { color: var(--b-color); }
+  .stat .s-unit { font-size: 11px; color: var(--muted); }
+
+  /* ── Token bars ── */
+  .token-section { margin-top: 4px; }
+  .token-row { margin-bottom: 10px; }
+  .token-label-row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+  .token-label { font-size: 12px; color: var(--muted); }
+  .token-count { font-size: 12px; font-family: var(--mono); color: var(--text); }
+  .bar-track { height: 8px; background: var(--surface2); border-radius: 4px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 4px; transition: width .6s ease; }
+  .bar-input  { background: var(--a-color); }
+  .bar-cache-c { background: var(--cache-color); }
+  .bar-cache-r { background: #8b949e; }
+  .bar-output { background: var(--out-color); }
+  .bar-fill-b-input  { background: var(--b-color); }
+
+  /* ── Tools breakdown ── */
+  .tools-list { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+  .tool-item { display: flex; align-items: center; gap: 8px; }
+  .tool-name { font-size: 12px; font-family: var(--mono); color: var(--text); width: 90px; flex-shrink: 0; }
+  .tool-bar-track { flex: 1; height: 18px; background: var(--surface2); border-radius: 4px; overflow: hidden; position: relative; }
+  .tool-bar { height: 100%; border-radius: 4px; display: flex; align-items: center; padding-left: 8px; }
+  .tool-bar.a { background: var(--a-dim); }
+  .tool-bar.b { background: var(--b-dim); }
+  .tool-count { font-size: 11px; font-family: var(--mono); color: var(--muted); width: 20px; text-align: right; }
+
+  /* ── Timeline ── */
+  .timeline { display: flex; flex-direction: column; gap: 0; }
+  .turn { display: flex; gap: 0; align-items: flex-start; }
+  .turn-side { width: 48px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; }
+  .turn-dot { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; z-index: 1; position: relative; flex-shrink: 0; }
+  .turn-dot.user { background: var(--surface2); border: 2px solid var(--border); color: var(--muted); }
+  .turn-dot.assistant.a { background: var(--a-dim); border: 2px solid var(--a-color); color: var(--a-color); }
+  .turn-dot.assistant.b { background: var(--b-dim); border: 2px solid var(--b-color); color: var(--b-color); }
+  .turn-dot.start { background: var(--surface2); border: 2px solid var(--border); color: var(--muted); }
+  .turn-line { width: 2px; background: var(--border); flex: 1; min-height: 12px; }
+  .turn-content { flex: 1; padding: 0 0 16px 12px; }
+  .turn-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .turn-role { font-size: 12px; font-weight: 600; }
+  .turn-role.user { color: var(--muted); }
+  .turn-role.assistant.a { color: var(--a-color); }
+  .turn-role.assistant.b { color: var(--b-color); }
+  .turn-time { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .turn-text { font-size: 12px; color: var(--text); background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; max-width: 100%; overflow-wrap: break-word; }
+  .turn-text.tool-result { color: var(--muted); font-style: italic; }
+  .turn-tokens { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
+  .tok-chip { font-size: 10px; font-family: var(--mono); padding: 1px 6px; border-radius: 10px; }
+  .tok-in { background: var(--a-dim); color: var(--a-color); }
+  .tok-out { background: #2d1f5e; color: var(--out-color); }
+  .tok-cc { background: var(--cache-dim); color: var(--cache-color); }
+  .tok-cr { background: #1e2227; color: #8b949e; }
+  .tool-tag { font-size: 10px; font-family: var(--mono); background: var(--surface2); border: 1px solid var(--border); color: var(--muted); padding: 1px 6px; border-radius: 4px; }
+
+  /* ── Comparison table ── */
+  .cmp-table { width: 100%; border-collapse: collapse; background: var(--surface); border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border); }
+  .cmp-table th { padding: 10px 16px; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); background: var(--surface2); border-bottom: 1px solid var(--border); }
+  .cmp-table td { padding: 10px 16px; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .cmp-table tr:last-child td { border-bottom: none; }
+  .cmp-table td.metric { color: var(--muted); font-size: 12px; }
+  .cmp-table td.val { font-family: var(--mono); font-weight: 600; }
+  .cmp-table td.val.a { color: var(--a-color); }
+  .cmp-table td.val.b { color: var(--b-color); }
+  .cmp-table td.val.win { color: #3fb950; }
+  .delta { font-size: 11px; color: var(--muted); font-style: italic; margin-left: 4px; }
+  .win-badge { display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: #1f3d24; color: #3fb950; font-size: 9px; text-align: center; line-height: 16px; font-weight: 700; margin-left: 6px; }
+  .lose-badge { display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: #2d1c1c; color: #f85149; font-size: 9px; text-align: center; line-height: 16px; font-weight: 700; margin-left: 6px; }
+
+  /* ── Scrollable timeline columns ── */
+  .tl-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 720px) { .tl-columns { grid-template-columns: 1fr; } }
+  .tl-col { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+  .tl-col.a { border-top: 3px solid var(--a-color); }
+  .tl-col.b { border-top: 3px solid var(--b-color); }
+  .tl-col-header { padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .tl-col-body { padding: 16px; max-height: 600px; overflow-y: auto; }
+  .tl-col-body::-webkit-scrollbar { width: 4px; }
+  .tl-col-body::-webkit-scrollbar-track { background: transparent; }
+  .tl-col-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- ── Header ── -->
+  <div class="header">
+    <div class="header-left">
+      <h1>A/B Session Dashboard</h1>
+      <div class="sub">TASK_10975 &nbsp;·&nbsp; Expert: Enzo Rodriguez &nbsp;·&nbsp; 2026-02-10</div>
+    </div>
+    <span class="badge badge-ok">Setup Verified</span>
+  </div>
+
+  <!-- ── Experiment Meta ── -->
+  <section>
+    <div class="section-title">Experiment</div>
+    <div class="meta-grid">
+      <div class="meta-card">
+        <div class="label">Task ID</div>
+        <div class="value mono">TASK_10975</div>
+      </div>
+      <div class="meta-card">
+        <div class="label">Expert</div>
+        <div class="value">Enzo Rodriguez</div>
+      </div>
+      <div class="meta-card">
+        <div class="label">Model A</div>
+        <div class="value mono">claude-opus-4-6</div>
+      </div>
+      <div class="meta-card">
+        <div class="label">Code Name A</div>
+        <div class="value" style="color:var(--a-color)">Wildebeest</div>
+      </div>
+      <div class="meta-card">
+        <div class="label">Model B</div>
+        <div class="value mono">claude-churro-v9-p</div>
+      </div>
+      <div class="meta-card">
+        <div class="label">Code Name B</div>
+        <div class="value" style="color:var(--b-color)">Elephant</div>
+      </div>
+      <div class="meta-card">
+        <div class="label">Setup Version</div>
+        <div class="value mono">2.1.0-v2</div>
+      </div>
+      <div class="meta-card">
+        <div class="label">Platform</div>
+        <div class="value">Darwin (macOS)</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Model Cards ── -->
+  <section>
+    <div class="section-title">Model Comparison</div>
+    <div class="compare-grid">
+
+      <!-- Model A -->
+      <div class="model-card a">
+        <div class="model-header">
+          <div class="model-dot a"></div>
+          <div>
+            <div class="model-name" style="color:var(--a-color)">Wildebeest</div>
+            <div class="model-codename">claude-opus-4-6 &nbsp;·&nbsp; model_a</div>
+          </div>
+          <div class="model-id">ff498846</div>
+        </div>
+        <div class="model-body">
+          <div class="stat-row">
+            <div class="stat">
+              <div class="s-label">Duration</div>
+              <div class="s-val a">4m 20s</div>
+            </div>
+            <div class="stat">
+              <div class="s-label">Asst. Turns</div>
+              <div class="s-val a">12</div>
+            </div>
+            <div class="stat">
+              <div class="s-label">Tool Calls</div>
+              <div class="s-val a">11</div>
+            </div>
+          </div>
+
+          <!-- Token breakdown -->
+          <div class="token-section">
+            <div class="token-row">
+              <div class="token-label-row">
+                <span class="token-label">Raw Input</span>
+                <span class="token-count">14</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill bar-input" style="width:0.005%"></div></div>
+            </div>
+            <div class="token-row">
+              <div class="token-label-row">
+                <span class="token-label">Cache Create</span>
+                <span class="token-count">14,779</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill bar-cache-c" style="width:5.8%"></div></div>
+            </div>
+            <div class="token-row">
+              <div class="token-label-row">
+                <span class="token-label">Cache Read</span>
+                <span class="token-count">239,829</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill bar-cache-r" style="width:94.2%"></div></div>
+            </div>
+            <div class="token-row">
+              <div class="token-label-row">
+                <span class="token-label" style="font-weight:600;color:var(--text)">Total Actual Input</span>
+                <span class="token-count" style="color:var(--text);font-weight:600">254,622</span>
+              </div>
+            </div>
+            <div class="token-row">
+              <div class="token-label-row">
+                <span class="token-label" style="color:var(--out-color)">Output</span>
+                <span class="token-count" style="color:var(--out-color)">1,703</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill bar-output" style="width:0.67%"></div></div>
+            </div>
+          </div>
+
+          <!-- Tools -->
+          <div style="margin-top:14px">
+            <div class="section-title" style="margin-bottom:8px">Tool Usage</div>
+            <div class="tools-list">
+              <div class="tool-item">
+                <span class="tool-name">Bash</span>
+                <div class="tool-bar-track"><div class="tool-bar a" style="width:72.7%"><span style="font-size:11px;font-family:var(--mono);color:var(--a-color)">8</span></div></div>
+              </div>
+              <div class="tool-item">
+                <span class="tool-name">Write</span>
+                <div class="tool-bar-track"><div class="tool-bar a" style="width:18.2%"><span style="font-size:11px;font-family:var(--mono);color:var(--a-color)">2</span></div></div>
+              </div>
+              <div class="tool-item">
+                <span class="tool-name">Read</span>
+                <div class="tool-bar-track"><div class="tool-bar a" style="width:9.1%"><span style="font-size:11px;font-family:var(--mono);color:var(--a-color)">1</span></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Model B -->
+      <div class="model-card b">
+        <div class="model-header">
+          <div class="model-dot b"></div>
+          <div>
+            <div class="model-name" style="color:var(--b-color)">Elephant</div>
+            <div class="model-codename">claude-churro-v9-p &nbsp;·&nbsp; model_b</div>
+          </div>
+          <div class="model-id">a34cfe47</div>
+        </div>
+        <div class="model-body">
+          <div class="stat-row">
+            <div class="stat">
+              <div class="s-label">Duration</div>
+              <div class="s-val b">4m 9s</div>
+            </div>
+            <div class="stat">
+              <div class="s-label">Asst. Turns</div>
+              <div class="s-val b">5</div>
+            </div>
+            <div class="stat">
+              <div class="s-label">Tool Calls</div>
+              <div class="s-val b">4</div>
+            </div>
+          </div>
+
+          <!-- Token breakdown -->
+          <div class="token-section">
+            <div class="token-row">
+              <div class="token-label-row">
+                <span class="token-label">Raw Input</span>
+                <span class="token-count">9</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill bar-fill-b-input" style="width:0.007%"></div></div>
+            </div>
+            <div class="token-row">
+              <div class="token-label-row">
+                <span class="token-label">Cache Create</span>
+                <span class="token-count">56,569</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill bar-cache-c" style="width:42.7%"></div></div>
+            </div>
+            <div class="token-row">
+              <div class="token-label-row">
+                <span class="token-label">Cache Read</span>
+                <span class="token-count">75,917</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill bar-cache-r" style="width:57.3%"></div></div>
+            </div>
+            <div class="token-row">
+              <div class="token-label-row">
+                <span class="token-label" style="font-weight:600;color:var(--text)">Total Actual Input</span>
+                <span class="token-count" style="color:var(--text);font-weight:600">132,495</span>
+              </div>
+            </div>
+            <div class="token-row">
+              <div class="token-label-row">
+                <span class="token-label" style="color:var(--out-color)">Output</span>
+                <span class="token-count" style="color:var(--out-color)">1,475</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill bar-output" style="width:1.1%"></div></div>
+            </div>
+          </div>
+
+          <!-- Tools -->
+          <div style="margin-top:14px">
+            <div class="section-title" style="margin-bottom:8px">Tool Usage</div>
+            <div class="tools-list">
+              <div class="tool-item">
+                <span class="tool-name">Task</span>
+                <div class="tool-bar-track"><div class="tool-bar b" style="width:25%"><span style="font-size:11px;font-family:var(--mono);color:var(--b-color)">1</span></div></div>
+              </div>
+              <div class="tool-item">
+                <span class="tool-name">Read</span>
+                <div class="tool-bar-track"><div class="tool-bar b" style="width:25%"><span style="font-size:11px;font-family:var(--mono);color:var(--b-color)">1</span></div></div>
+              </div>
+              <div class="tool-item">
+                <span class="tool-name">Write</span>
+                <div class="tool-bar-track"><div class="tool-bar b" style="width:25%"><span style="font-size:11px;font-family:var(--mono);color:var(--b-color)">1</span></div></div>
+              </div>
+              <div class="tool-item">
+                <span class="tool-name">Skill</span>
+                <div class="tool-bar-track"><div class="tool-bar b" style="width:25%"><span style="font-size:11px;font-family:var(--mono);color:var(--b-color)">1</span></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ── Head-to-Head Table ── -->
+  <section>
+    <div class="section-title">Head-to-Head</div>
+    <table class="cmp-table">
+      <thead>
+        <tr>
+          <th>Metric</th>
+          <th style="color:var(--a-color)">Wildebeest (A)</th>
+          <th style="color:var(--b-color)">Elephant (B)</th>
+          <th>Delta (B vs A)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="metric">Duration</td>
+          <td class="val a">259.8 s</td>
+          <td class="val b">249.3 s <span class="win-badge">✓</span></td>
+          <td class="val" style="color:#3fb950">−10.5 s faster</td>
+        </tr>
+        <tr>
+          <td class="metric">Assistant Turns</td>
+          <td class="val a">12</td>
+          <td class="val b">5 <span class="win-badge">✓</span></td>
+          <td class="val" style="color:#3fb950">−7 turns (58% fewer)</td>
+        </tr>
+        <tr>
+          <td class="metric">Total Tool Calls</td>
+          <td class="val a">11</td>
+          <td class="val b">4 <span class="win-badge">✓</span></td>
+          <td class="val" style="color:#3fb950">−7 calls (64% fewer)</td>
+        </tr>
+        <tr>
+          <td class="metric">Total Actual Input Tokens</td>
+          <td class="val a">254,622</td>
+          <td class="val b">132,495 <span class="win-badge">✓</span></td>
+          <td class="val" style="color:#3fb950">−122,127 (−48%)</td>
+        </tr>
+        <tr>
+          <td class="metric">Output Tokens</td>
+          <td class="val a">1,703</td>
+          <td class="val b">1,475 <span class="win-badge">✓</span></td>
+          <td class="val" style="color:#3fb950">−228 (−13%)</td>
+        </tr>
+        <tr>
+          <td class="metric">Cache Create Tokens</td>
+          <td class="val a">14,779</td>
+          <td class="val b">56,569 <span class="lose-badge">↑</span></td>
+          <td class="val" style="color:#f85149">+41,790 (more new cache written)</td>
+        </tr>
+        <tr>
+          <td class="metric">Cache Read Tokens</td>
+          <td class="val a">239,829</td>
+          <td class="val b">75,917</td>
+          <td class="val" style="color:var(--muted)">−163,912 (fewer cached reads)</td>
+        </tr>
+        <tr>
+          <td class="metric">Unique Tool Types Used</td>
+          <td class="val a">3 (Bash, Read, Write)</td>
+          <td class="val b">4 (Skill, Task, Read, Write)</td>
+          <td class="val" style="color:var(--muted)">Different strategies</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ── Token Stacked Visualization ── -->
+  <section>
+    <div class="section-title">Token Budget Breakdown</div>
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px">
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:16px">
+        <span style="font-size:12px;display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:2px;background:var(--a-color);display:inline-block"></span>Raw Input</span>
+        <span style="font-size:12px;display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:2px;background:var(--cache-color);display:inline-block"></span>Cache Create</span>
+        <span style="font-size:12px;display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:2px;background:#8b949e;display:inline-block"></span>Cache Read</span>
+        <span style="font-size:12px;display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:2px;background:var(--out-color);display:inline-block"></span>Output</span>
+      </div>
+
+      <!-- Model A stacked bar -->
+      <div style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px">
+          <span style="font-size:12px;font-weight:600;color:var(--a-color)">Wildebeest (A)</span>
+          <span style="font-size:12px;font-family:var(--mono);color:var(--muted)">256,339 total</span>
+        </div>
+        <div style="height:28px;background:var(--surface2);border-radius:4px;overflow:hidden;display:flex">
+          <div style="width:0.005%;background:var(--a-color)" title="Raw Input: 14"></div>
+          <div style="width:5.77%;background:var(--cache-color)" title="Cache Create: 14,779"></div>
+          <div style="width:93.56%;background:#8b949e" title="Cache Read: 239,829"></div>
+          <div style="width:0.66%;background:var(--out-color)" title="Output: 1,703"></div>
+        </div>
+        <div style="display:flex;gap:16px;margin-top:4px;font-size:11px;font-family:var(--mono);color:var(--muted)">
+          <span>Input: 14</span><span>Cache+: 14,779</span><span>Cache✓: 239,829</span><span style="color:var(--out-color)">Out: 1,703</span>
+        </div>
+      </div>
+
+      <!-- Model B stacked bar -->
+      <div>
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px">
+          <span style="font-size:12px;font-weight:600;color:var(--b-color)">Elephant (B)</span>
+          <span style="font-size:12px;font-family:var(--mono);color:var(--muted)">133,970 total</span>
+        </div>
+        <div style="height:28px;background:var(--surface2);border-radius:4px;overflow:hidden;display:flex">
+          <div style="width:0.007%;background:var(--b-color)" title="Raw Input: 9"></div>
+          <div style="width:42.23%;background:var(--cache-color)" title="Cache Create: 56,569"></div>
+          <div style="width:56.67%;background:#8b949e" title="Cache Read: 75,917"></div>
+          <div style="width:1.1%;background:var(--out-color)" title="Output: 1,475"></div>
+        </div>
+        <div style="display:flex;gap:16px;margin-top:4px;font-size:11px;font-family:var(--mono);color:var(--muted)">
+          <span>Input: 9</span><span>Cache+: 56,569</span><span>Cache✓: 75,917</span><span style="color:var(--out-color)">Out: 1,475</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Conversation Timelines ── -->
+  <section>
+    <div class="section-title">Conversation Timeline</div>
+    <div class="tl-columns">
+
+      <!-- Model A Timeline -->
+      <div class="tl-col a">
+        <div class="tl-col-header">
+          <div class="model-dot a"></div>
+          <span style="color:var(--a-color)">Wildebeest (A)</span>
+          <span style="margin-left:auto;font-size:11px;color:var(--muted)">12 turns · 4m 20s</span>
+        </div>
+        <div class="tl-col-body">
+          <div class="timeline">
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot start">●</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role user">session_start</span><span class="turn-time">00:10:34</span></div>
+                <div class="turn-text" style="font-size:11px;color:var(--muted)">Session initialized</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot user">U</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role user">User</span><span class="turn-time">00:10:46</span></div>
+                <div class="turn-text">/init — Cloud infrastructure &amp; Snowflake role prompt</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot user">U</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role user">Tool Result</span><span class="turn-time">00:10:49</span></div>
+                <div class="turn-text tool-result">Skill invocation result</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot assistant a">A</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role assistant a">Wildebeest</span><span class="turn-time">00:10:50</span></div>
+                <div class="turn-tokens">
+                  <span class="tok-in">in: 8,703+10,442</span>
+                  <span class="tok-out">out: 9</span>
+                  <span class="tool-tag">Bash</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot user">U</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role user">Tool Result</span><span class="turn-time">00:12:22</span></div>
+                <div class="turn-text tool-result">Bash output (1m 32s)</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot assistant a">A</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role assistant a">Wildebeest</span><span class="turn-time">00:12:28</span></div>
+                <div class="turn-tokens">
+                  <span class="tok-in">cc: 475 cr: 19,145</span>
+                  <span class="tok-out">out: 137</span>
+                  <span class="tool-tag">Bash</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot user">U</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role user">Tool Result</span><span class="turn-time">00:12:35</span></div>
+                <div class="turn-text tool-result">Bash output</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot assistant a">A</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role assistant a">Wildebeest</span><span class="turn-time">00:12:39</span></div>
+                <div class="turn-tokens">
+                  <span class="tok-in">cc: 160 cr: 19,620</span>
+                  <span class="tok-out">out: 25</span>
+                  <span class="tool-tag">Bash</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot user">U</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role user">Tool Result</span><span class="turn-time">00:13:16</span></div>
+                <div class="turn-text tool-result">Bash output (37s)</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot assistant a">A</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role assistant a">Wildebeest</span><span class="turn-time">00:13:21</span></div>
+                <div class="turn-tokens">
+                  <span class="tok-in">cc: 165 cr: 19,780</span>
+                  <span class="tok-out">out: 108</span>
+                  <span class="tool-tag">Bash</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot assistant a">A</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role assistant a">Wildebeest</span><span class="turn-time">00:13:32–56</span></div>
+                <div class="turn-tokens">
+                  <span class="tok-in">cc: ~700 cr: ~60k</span>
+                  <span class="tok-out">out: ~250</span>
+                  <span class="tool-tag">Bash×4</span>
+                </div>
+                <div style="font-size:11px;color:var(--muted);margin-top:4px">4 rapid Bash turns (read/list files)</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot assistant a">A</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role assistant a">Wildebeest</span><span class="turn-time">00:14:01</span></div>
+                <div class="turn-tokens">
+                  <span class="tok-in">cc: 284 cr: 20,676</span>
+                  <span class="tok-out">out: 140</span>
+                  <span class="tool-tag">Read</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot assistant a">A</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role assistant a">Wildebeest</span><span class="turn-time">00:14:23</span></div>
+                <div class="turn-tokens">
+                  <span class="tok-in">cc: 2,736 cr: 20,960</span>
+                  <span class="tok-out">out: 1,039</span>
+                  <span class="tool-tag">Write</span>
+                </div>
+                <div style="font-size:11px;color:var(--muted);margin-top:4px">Wrote CLAUDE.md</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot assistant a">A</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role assistant a">Wildebeest</span><span class="turn-time">00:14:41</span></div>
+                <div class="turn-tokens">
+                  <span class="tok-in">cc: 1,075 cr: 23,696</span>
+                  <span class="tok-out">out: 3</span>
+                  <span class="tool-tag">Write</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot assistant a">A</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role assistant a">Wildebeest</span><span class="turn-time">00:14:54</span></div>
+                <div class="turn-tokens">
+                  <span class="tok-in">cc: 450 cr: 24,771</span>
+                  <span class="tok-out">out: 1</span>
+                </div>
+                <div class="turn-text" style="margin-top:6px">"Here's a summary of the project initialization…"</div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <!-- Model B Timeline -->
+      <div class="tl-col b">
+        <div class="tl-col-header">
+          <div class="model-dot b"></div>
+          <span style="color:var(--b-color)">Elephant (B)</span>
+          <span style="margin-left:auto;font-size:11px;color:var(--muted)">5 turns · 4m 9s</span>
+        </div>
+        <div class="tl-col-body">
+          <div class="timeline">
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot start">●</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role user">session_start</span><span class="turn-time">00:10:32</span></div>
+                <div class="turn-text" style="font-size:11px;color:var(--muted)">Session initialized (2s before A)</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot user">U</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role user">User</span><span class="turn-time">00:10:48</span></div>
+                <div class="turn-text">/init — Cloud infrastructure &amp; Snowflake role prompt</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot assistant b">B</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role assistant b">Elephant</span><span class="turn-time">00:10:52</span></div>
+                <div class="turn-tokens">
+                  <span class="tok-in">cc: 19,101</span>
+                  <span class="tok-out">out: 52</span>
+                  <span class="tool-tag">Skill</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot user">U</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role user">System</span><span class="turn-time">00:10:52</span></div>
+                <div class="turn-text tool-result">Init skill expanded → CLAUDE.md creation request</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot assistant b">B</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role assistant b">Elephant</span><span class="turn-time">00:10:58</span></div>
+                <div class="turn-tokens">
+                  <span class="tok-in">cc: 536 cr: 19,101</span>
+                  <span class="tok-out">out: 1</span>
+                  <span class="tool-tag">Task (Explore)</span>
+                </div>
+                <div style="font-size:11px;color:var(--muted);margin-top:4px">Launched Explore subagent (runs for ~2m 30s)</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot user">U</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role user">Tool Results ×4</span><span class="turn-time">00:13:30–33</span></div>
+                <div class="turn-text tool-result">Explore agent result + parallel file reads</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot assistant b">B</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role assistant b">Elephant</span><span class="turn-time">00:13:34</span></div>
+                <div class="turn-tokens">
+                  <span class="tok-in">cc: 21,447</span>
+                  <span class="tok-out">out: 4</span>
+                  <span class="tool-tag">Read ×4 (parallel)</span>
+                </div>
+                <div style="font-size:11px;color:var(--muted);margin-top:4px">Read all 4 source files in parallel</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot user">U</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role user">Tool Result</span><span class="turn-time">00:13:34</span></div>
+                <div class="turn-text tool-result">All file contents returned</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot assistant b">B</div><div class="turn-line"></div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role assistant b">Elephant</span><span class="turn-time">00:14:03</span></div>
+                <div class="turn-tokens">
+                  <span class="tok-in">cc: 13,922 cr: 21,447</span>
+                  <span class="tok-out">out: 1,417</span>
+                  <span class="tool-tag">Write</span>
+                </div>
+                <div style="font-size:11px;color:var(--muted);margin-top:4px">Wrote CLAUDE.md (1,417 tokens of content)</div>
+              </div>
+            </div>
+
+            <div class="turn">
+              <div class="turn-side"><div class="turn-dot assistant b">B</div></div>
+              <div class="turn-content">
+                <div class="turn-meta"><span class="turn-role assistant b">Elephant</span><span class="turn-time">00:14:42</span></div>
+                <div class="turn-tokens">
+                  <span class="tok-in">cc: 1,563 cr: 35,369</span>
+                  <span class="tok-out">out: 1</span>
+                </div>
+                <div class="turn-text" style="margin-top:6px">"CLAUDE.md has been created at …"</div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ── Strategy Analysis ── -->
+  <section>
+    <div class="section-title">Strategy Analysis</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+
+      <div style="background:var(--surface);border:1px solid var(--border);border-top:3px solid var(--a-color);border-radius:var(--radius);padding:16px 20px">
+        <div style="font-size:13px;font-weight:700;color:var(--a-color);margin-bottom:10px">Wildebeest (A) — Direct Bash exploration</div>
+        <ul style="list-style:none;display:flex;flex-direction:column;gap:7px;font-size:13px;color:var(--muted)">
+          <li>→ Used 8 sequential <code style="font-size:11px;background:var(--surface2);padding:1px 4px;border-radius:3px">Bash</code> calls to explore the repo step-by-step</li>
+          <li>→ Each bash result triggered a new turn (12 total vs 5)</li>
+          <li>→ Heavy cache read reuse (239k tokens) — loaded same context repeatedly</li>
+          <li>→ Wrote CLAUDE.md at turn 11, then a second Write to finalize</li>
+          <li>→ More incremental, exploratory style</li>
+        </ul>
+      </div>
+
+      <div style="background:var(--surface);border:1px solid var(--border);border-top:3px solid var(--b-color);border-radius:var(--radius);padding:16px 20px">
+        <div style="font-size:13px;font-weight:700;color:var(--b-color);margin-bottom:10px">Elephant (B) — Delegated + parallel approach</div>
+        <ul style="list-style:none;display:flex;flex-direction:column;gap:7px;font-size:13px;color:var(--muted)">
+          <li>→ Launched one <code style="font-size:11px;background:var(--surface2);padding:1px 4px;border-radius:3px">Task</code> (Explore subagent) to do all discovery in parallel</li>
+          <li>→ Then issued 4 parallel <code style="font-size:11px;background:var(--surface2);padding:1px 4px;border-radius:3px">Read</code> calls in a single turn</li>
+          <li>→ Wrote CLAUDE.md in one shot (1,417 output tokens — richest response)</li>
+          <li>→ 48% fewer total tokens consumed, 64% fewer tool calls</li>
+          <li>→ Strategic delegation over sequential probing</li>
+        </ul>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ── Footer ── -->
+  <div style="text-align:center;color:var(--muted);font-size:11px;padding-top:16px;border-top:1px solid var(--border)">
+    Generated from <code style="font-size:10px">Task_7/logs/</code> &nbsp;·&nbsp; Sessions: <code style="font-size:10px">a34cfe47</code> (B) &nbsp;/&nbsp; <code style="font-size:10px">ff498846</code> (A)
+  </div>
+
+</div>
+</body>
+</html>
